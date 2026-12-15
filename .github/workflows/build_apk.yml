@@ -69,14 +69,14 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug assembleRelease
+          ./gradlew assembleDebug assembleRelease --console=plain
 
       - name: Collect APKs
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           mkdir -p "${{ github.workspace }}/release_apks"
           cp app/build/outputs/apk/debug/*.apk "${{ github.workspace }}/release_apks/MyTVShortcut-debug.apk"
-          cp app/build/outputs/apk/release/*.apk "${{ github.workspace }}/release_apks/MyTVShortcut-v1.0.0.apk"
+          cp app/build/outputs/apk/release/*.apk "${{ github.workspace }}/release_apks/MyTVShortcut-v1.0.1.apk"
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
@@ -88,6 +88,6 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: MyTVShortcut v1.0.0
+          tag_name: v1.0.1
+          name: MyTVShortcut v1.0.1
           files: release_apks/*.apk

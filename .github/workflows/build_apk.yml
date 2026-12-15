@@ -1,0 +1,93 @@
+name: Build MyTVShortcut APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-shortcut-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Locate Android project directory
+        run: |
+          if [ -f app/build.gradle.kts ]; then
+            PROJECT_DIR="."
+          else
+            ZIP_FILE="$(find . -maxdepth 2 -name '*.zip' -print -quit)"
+            if [ -n "$ZIP_FILE" ]; then
+              mkdir -p _unzipped_src
+              unzip -q -o "$ZIP_FILE" -d _unzipped_src
+              FOUND="$(find _unzipped_src -maxdepth 4 -path '*/app/build.gradle.kts' -print -quit)"
+            else
+              FOUND="$(find . -maxdepth 3 -path '*/app/build.gradle.kts' -print -quit)"
+            fi
+            if [ -z "$FOUND" ]; then
+              echo "Error: Could not find app/build.gradle.kts in repository" >&2
+              exit 1
+            fi
+            PROJECT_DIR="$(dirname "$(dirname "$FOUND")")"
+          fi
+          echo "PROJECT_DIR=${PROJECT_DIR}" >> "$GITHUB_ENV"
+          echo "Using project directory: ${PROJECT_DIR}"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Configure Android SDK and accept licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+          SDK_MANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDK_MANAGER" ]; then
+            SDK_MANAGER="$(command -v sdkmanager)"
+          fi
+          yes | "$SDK_MANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Build Debug & Release APKs
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleRelease
+
+      - name: Collect APKs
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          mkdir -p "${{ github.workspace }}/release_apks"
+          cp app/build/outputs/apk/debug/*.apk "${{ github.workspace }}/release_apks/MyTVShortcut-debug.apk"
+          cp app/build/outputs/apk/release/*.apk "${{ github.workspace }}/release_apks/MyTVShortcut-v1.0.0.apk"
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyTVShortcut-APKs
+          path: release_apks/*.apk
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: MyTVShortcut v1.0.0
+          files: release_apks/*.apk
